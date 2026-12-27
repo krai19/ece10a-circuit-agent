@@ -1,5 +1,6 @@
 anthropic
 chromadb
+tokenizers<1.0  # chromadb 1.5.x breaks with tokenizers 1.0 (missing enable_truncation)
 pypdf
 python-docx
 python-dotenv
