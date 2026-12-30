@@ -2,5 +2,6 @@ anthropic
 chromadb
 tokenizers<1.0  # chromadb 1.5.x breaks with tokenizers 1.0 (missing enable_truncation)
 pypdf
+pymupdf      # renders PDF pages to images so Claude can see circuit diagrams
 python-docx
 python-dotenv

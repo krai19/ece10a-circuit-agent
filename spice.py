@@ -21,10 +21,14 @@ from pathlib import Path
 
 TIMEOUT_SECONDS = 10
 
-# Lines starting with these could run shell commands, read/write files, or add our
-# own simulation commands, so a netlist written by the agent may not contain them.
-BLOCKED_DIRECTIVES = (".control", ".endc", ".include", ".inc", ".lib", ".end")
+# Lines starting with these could run shell commands or read files, so a netlist
+# written by the agent may not contain them.
+BLOCKED_DIRECTIVES = (".control", ".endc", ".include", ".inc", ".lib")
 BLOCKED_WORDS = ("shell", "exec", "wrdata", "write", "source")
+
+# Normal SPICE lines that this file adds itself. If the agent includes them they're
+# dropped instead of rejected, since writing them is standard SPICE practice.
+WRAPPER_DIRECTIVES = (".op", ".print", ".end", ".title")
 
 # ngspice output containing any of these means part of the circuit was skipped or
 # failed, so the numbers can't be trusted even if some came back.
@@ -39,7 +43,12 @@ def find_ngspice():
     """Return the path to ngspice's console program, or raise if it isn't installed."""
     path = shutil.which("ngspice_con") or shutil.which("ngspice")
     if not path:
-        raise SpiceError("ngspice not found. Install it and add its bin folder to PATH.")
+        # Worded for the agent: this is a setup problem, so retrying can't help.
+        raise SpiceError(
+            "ngspice is not installed or not on PATH. This is a setup problem, not a "
+            "netlist problem: do not retry run_spice. Say the answer is not "
+            "simulator-verified and check it independently by hand."
+        )
     return path
 
 
@@ -58,8 +67,11 @@ def check_netlist(netlist):
 
 def build_circuit_file(netlist):
     """Wrap the agent's circuit lines with a title, our DC analysis commands, and .end."""
-    # Drop any .op the agent included, since we always run .op ourselves.
-    lines = [l for l in netlist.strip().splitlines() if l.strip().lower() != ".op"]
+    # Drop any title/.op/.print/.end lines the agent included, since we add our own.
+    lines = [
+        l for l in netlist.strip().splitlines()
+        if not (l.strip() and l.strip().split()[0].lower() in WRAPPER_DIRECTIVES)
+    ]
     return "\n".join(
         ["* circuit from agent"]   # SPICE always treats the first line as a title
         + lines

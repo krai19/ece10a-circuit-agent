@@ -15,7 +15,9 @@ public GitHub repo matter.
 
 ## Current status
 - **v0.1 Beta: done** (RAG agent with one tool, `search_notes`; 157 chunks from 11 PDFs)
-- **Working on: v0.2** (`run_spice` tool with ngspice via subprocess)
+- **v0.2: done** (`run_spice` with ngspice via subprocess, non-circular verification
+  rules, `solve.py` for PDF page images; 13/13 SPICE tests pass)
+- **Working on: v0.3** (eval harness; first need an answer key for `problems/`)
 - Update this line whenever a version is finished.
 
 ## Roadmap (each version = an upgraded resume bullet)
@@ -33,7 +35,14 @@ public GitHub repo matter.
   80 overlap), stores them in a local Chroma DB in `db/` with source + page metadata.
 - `agent.py` — the agent loop: sends the question + tool definitions to the Claude API,
   runs requested tools, repeats until a final answer (max 6 steps).
+- `spice.py` — runs an agent-written netlist through `ngspice_con -b` in a temp folder
+  (10 s timeout), blocks `.control`/`.include`/`shell` etc., parses the ASCII raw file.
+- `solve.py` — renders a PDF page (150 DPI) and sends it to the agent so Claude can read
+  circuit diagrams. Never indexes the PDF.
+- `test_spice.py` — known-answer circuit tests for `spice.py` (no Claude involved).
 - `data/` — my course files (NOT committed).
+- `problems/` — exam/homework PDFs for testing (NOT committed; never put them in `data/`,
+  or the agent could look up answers instead of solving).
 - `db/` — generated Chroma database (NOT committed; rebuild with `python ingest.py`).
 - `requirements.txt` — Python dependencies (`tokenizers<1.0` is pinned: chromadb 1.5.x
   breaks with tokenizers 1.0).
@@ -48,6 +57,8 @@ python ingest.py                  # (re)build the notes database
 python ingest.py --search "query" # test retrieval without the agent
 python agent.py                   # interactive mode
 python agent.py "your question"   # single question
+python solve.py file.pdf --page 5 # solve a PDF page (also --page 5-6, --note "...")
+python test_spice.py              # check spice.py (needs ngspice on PATH)
 ```
 If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 
@@ -55,7 +66,10 @@ If activation is blocked: `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`.
 - **Never read, print, or commit `.env`.** It holds my Anthropic API key. If the key seems
   wrong, tell me to check it myself.
 - **Never commit `data/`** — course materials are my professor's and must not be public.
-- Keep `.gitignore` covering `.env`, `.venv/`, `db/`, `data/`, `__pycache__/`.
+- Keep `.gitignore` covering `.env`, `.venv/`, `db/`, `data/`, `problems/`, `__pycache__/`.
+- `run_spice` verification must never be circular: no hand-calculated values in netlists,
+  nonlinear parts modeled by their I-V law (D model or B-source), every option simulated.
+  See `SYSTEM_PROMPT` in `agent.py`.
 - The model name lives in the `MODEL` constant in `agent.py`. If the API rejects it, check
   Anthropic's docs for the current model ID rather than guessing.
 - New tools follow the existing pattern: add a schema to `TOOLS`, a Python function, and a
