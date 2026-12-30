@@ -1,0 +1,101 @@
+"""
+test_spice.py - checks spice.py against circuits with known answers (no Claude involved).
+
+Usage:
+    python test_spice.py
+"""
+
+from spice import SpiceError, format_results, simulate
+
+TOLERANCE = 0.001  # answers must match within 0.1%
+
+
+def close(actual, expected):
+    return abs(actual - expected) <= TOLERANCE * abs(expected)
+
+
+# Each test: name, netlist, and the values we expect (worked out by hand).
+TESTS = [
+    (
+        "Voltage divider",
+        # 10 V across 1k + 2k in series. v(2) = 10 * 2k/(1k + 2k) = 6.667 V.
+        # Current = 10 V / 3k = 3.333 mA, reported negative (flows out of V1's + terminal).
+        """
+        V1 1 0 10
+        R1 1 2 1k
+        R2 2 0 2k
+        """,
+        {"v(2)": 6.6667, "i(v1)": -0.0033333},
+    ),
+    (
+        "Current source into a resistor",
+        # 1 mA pushed into node 1 through 2k to ground. v(1) = 1 mA * 2k = 2 V.
+        """
+        I1 0 1 1m
+        R1 1 0 2k
+        """,
+        {"v(1)": 2.0},
+    ),
+    (
+        "Dependent source (VCCS), Lecture 4 example",
+        # Vs = 10 V, R1 = R2 = 2k, VCCS pushes g*va into node a with g = 0.25 mS.
+        # KCL at a: (10 - va)/2k + 0.25m*va = va/2k  ->  va = 6.667 V.
+        # SPICE: "G n+ n- nc+ nc- g" drives current from n+ to n- through the source,
+        # so "G1 0 a a 0" pushes current OUT of the source into node a.
+        """
+        Vs in 0 10
+        R1 in a 2k
+        R2 a 0 2k
+        G1 0 a a 0 0.25m
+        """,
+        {"v(a)": 6.6667},
+    ),
+]
+
+# Netlists that must be rejected before ngspice ever runs.
+BLOCKED = [
+    ("Shell command in control block", ".control\nshell echo hacked\n.endc\nR1 1 0 1k"),
+    ("File include", ".include C:/Windows/win.ini\nR1 1 0 1k"),
+]
+
+
+def main():
+    passed = failed = 0
+
+    for name, netlist, expected in TESTS:
+        try:
+            results = simulate(netlist)
+            bad = {k: results.get(k) for k, v in expected.items() if k not in results or not close(results[k], v)}
+        except SpiceError as e:
+            bad, results = {"error": str(e)}, {}
+        if bad:
+            failed += 1
+            print(f"FAIL  {name}\n      expected {expected}\n      got {bad}")
+        else:
+            passed += 1
+            print(f"PASS  {name}")
+            print("      " + format_results(results).replace("\n", "\n      "))
+
+    for name, netlist in BLOCKED:
+        try:
+            simulate(netlist)
+            failed += 1
+            print(f"FAIL  {name}: netlist was NOT blocked")
+        except SpiceError as e:
+            passed += 1
+            print(f"PASS  {name}: blocked ({e})")
+
+    # A broken netlist should give a clear error, not a crash.
+    try:
+        simulate("R1 1 2")  # resistor with no value
+        failed += 1
+        print("FAIL  Broken netlist: no error raised")
+    except SpiceError as e:
+        passed += 1
+        print(f"PASS  Broken netlist reports an error: {e}")
+
+    print(f"\n{passed} passed, {failed} failed")
+
+
+if __name__ == "__main__":
+    main()
