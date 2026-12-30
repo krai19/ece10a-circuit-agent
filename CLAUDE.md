@@ -14,7 +14,8 @@ public GitHub repo matter.
 - Keep changes small and focused. After each working milestone, suggest a git commit message.
 
 ## Current status
-- **Working on: v0.1 Beta** (RAG agent with one tool, `search_notes`)
+- **v0.1 Beta: done** (RAG agent with one tool, `search_notes`; 157 chunks from 11 PDFs)
+- **Working on: v0.2** (`run_spice` tool with ngspice via subprocess)
 - Update this line whenever a version is finished.
 
 ## Roadmap (each version = an upgraded resume bullet)
@@ -34,14 +35,17 @@ public GitHub repo matter.
   runs requested tools, repeats until a final answer (max 6 steps).
 - `data/` — my course files (NOT committed).
 - `db/` — generated Chroma database (NOT committed; rebuild with `python ingest.py`).
-- `requirements.txt` — Python dependencies.
+- `requirements.txt` — Python dependencies (`tokenizers<1.0` is pinned: chromadb 1.5.x
+  breaks with tokenizers 1.0).
+- `README.md` — public project overview for GitHub; update the roadmap checkboxes per version.
 
 ## Commands (Windows PowerShell)
 ```
-py -m venv .venv                  # create virtual environment (once)
+py -3.13 -m venv .venv            # create virtual environment (once; 3.14 is also installed)
 .venv\Scripts\Activate.ps1        # activate it (every new terminal)
 pip install -r requirements.txt   # install dependencies
 python ingest.py                  # (re)build the notes database
+python ingest.py --search "query" # test retrieval without the agent
 python agent.py                   # interactive mode
 python agent.py "your question"   # single question
 ```
