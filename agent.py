@@ -30,16 +30,22 @@ MAX_TOKENS = 16000   # max length of each Claude reply, INCLUDING its private th
                      # You're only billed for tokens actually used.
 N_RESULTS = 4        # how many chunks each search returns
 
-SYSTEM_PROMPT = """You are a tutor for UCSB ECE 10A (introductory circuits).
-Answer using the student's own course notes, which you can search with the search_notes tool.
+# The system prompt is built from three parts so the eval (eval/run_eval.py) can give
+# each configuration only the instructions for the tools it actually has.
+BASE_PROMPT = """You are a tutor for UCSB ECE 10A (introductory circuits).
+- For calculations, show each step and keep units on every number.
+"""
 
+NOTES_PROMPT = """
+Answer using the student's own course notes, which you can search with the search_notes tool.
 - Search before answering any course question. If the first results don't cover
   everything, search again with a more specific query.
 - Base your answer on what the notes say, and cite each fact you take from them
   as (file, page), e.g. (ECE10A_Lecture2.pdf, p. 4).
 - If the notes don't cover something, say so clearly before using general knowledge.
-- For calculations, show each step and keep units on every number.
+"""
 
+SPICE_PROMPT = """
 For any problem with a numerical answer about a DC circuit:
 1. Solve it by hand first and state your answer.
 2. Verify it with run_spice. Label nodes so the values you need appear in the results.
@@ -63,6 +69,8 @@ Rules for an honest verification (a simulation that can't fail proves nothing):
 - If ngspice is unavailable, do not retry. Say clearly that the answer is NOT
   simulator-verified, then check it a second, independent way by hand (e.g. a
   Thevenin equivalent instead of nodal analysis)."""
+
+SYSTEM_PROMPT = BASE_PROMPT + NOTES_PROMPT + SPICE_PROMPT  # the full agent
 
 # Tool descriptions sent to Claude. Claude never runs code itself: it reads these,
 # and when it wants a tool it replies with a request that run_tool() carries out.
@@ -159,25 +167,44 @@ def run_tool(name, tool_input):
     return f"Error: unknown tool '{name}'"
 
 
-def ask(client, question):
+def ask(client, question, tools=TOOLS, system=SYSTEM_PROMPT, stats=None, model=MODEL):
     """Run the agent loop for one question and return Claude's final answer.
 
     question is either plain text, or a list of content blocks (e.g. an image of a
     circuit plus text) as built by solve.py.
+    tools and system default to the full agent; the eval passes smaller sets to
+    compare configurations (e.g. tools=[] for "LLM only"). model defaults to MODEL;
+    the eval can swap in another (e.g. a cheaper Haiku run).
+    If a stats dict is passed, it's filled with steps, tool calls, and token counts.
     """
+    if stats is not None:
+        stats.update(steps=0, tool_calls=[], input_tokens=0, output_tokens=0,
+                     cache_read_tokens=0, cache_write_tokens=0)
+
     # The conversation so far. Each round, Claude sees all of it, including its
     # earlier searches and their results.
     messages = [{"role": "user", "content": question}]
+    # Only send tools if there are any (the API expects a non-empty list).
+    tool_args = {"tools": tools} if tools else {}
 
     for step in range(MAX_STEPS):
         response = client.messages.create(
-            model=MODEL,
+            model=model,
             max_tokens=MAX_TOKENS,
-            system=SYSTEM_PROMPT,
-            tools=TOOLS,
+            system=system,
             messages=messages,
+            # Prompt caching: each round re-sends the whole conversation (including any
+            # page images). Caching it makes the repeated part cost 10% of normal input.
+            cache_control={"type": "ephemeral"},
+            **tool_args,
         )
         messages.append({"role": "assistant", "content": response.content})
+        if stats is not None:
+            stats["steps"] += 1
+            stats["input_tokens"] += response.usage.input_tokens
+            stats["output_tokens"] += response.usage.output_tokens
+            stats["cache_read_tokens"] += response.usage.cache_read_input_tokens or 0
+            stats["cache_write_tokens"] += response.usage.cache_creation_input_tokens or 0
 
         # Claude ran out of room mid-reply (usually while thinking): say so instead of
         # returning a blank answer.
@@ -196,6 +223,8 @@ def ask(client, question):
         for block in response.content:
             if block.type == "tool_use":
                 print(f"[agent] {block.name}: {block.input}")
+                if stats is not None:
+                    stats["tool_calls"].append(block.name)
                 result = run_tool(block.name, block.input)
                 tool_results.append(
                     {"type": "tool_result", "tool_use_id": block.id, "content": result}

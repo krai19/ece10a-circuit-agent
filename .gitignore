@@ -4,3 +4,8 @@ db/
 data/
 __pycache__/
 problems/
+eval/problems.json
+eval/results/
+eval/review/
+eval/key_parts.json
+eval/key_errata.json

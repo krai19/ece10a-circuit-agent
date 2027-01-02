@@ -41,14 +41,14 @@ def parse_pages(text):
     return [int(text)]
 
 
-def page_images(pdf_path, pages):
+def page_images(pdf_path, pages, dpi=DPI):
     """Render the given pages (numbered from 1) as PNG image blocks for Claude."""
     blocks = []
     with pymupdf.open(pdf_path) as doc:
         for page_num in pages:
             if not 1 <= page_num <= len(doc):
                 raise SystemExit(f"Page {page_num} doesn't exist; {pdf_path} has {len(doc)} pages.")
-            png = doc[page_num - 1].get_pixmap(dpi=DPI).tobytes("png")
+            png = doc[page_num - 1].get_pixmap(dpi=dpi).tobytes("png")
             blocks.append({
                 "type": "image",
                 "source": {
